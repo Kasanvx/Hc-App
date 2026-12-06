@@ -125,6 +125,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         private set
     var loading by mutableStateOf(false)
         private set
+    var loadedOnce by mutableStateOf(false)
+        private set
     var loginBusy by mutableStateOf(false)
         private set
     var loginError by mutableStateOf<String?>(null)
@@ -185,6 +187,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         items = emptyList()
         txs = emptyList()
         gudangQueue.clear()
+        loadedOnce = false
         roomQueue.clear()
         roomDrafts.clear()
         roomNote = ""
@@ -200,6 +203,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             val r = call("data", mapOf("from" to isoUtc(want), "to" to isoUtc(addDays(want, 1))))
             if (!silent) loading = false
+            loadedOnce = true
             if (want != day) return@launch
             val j = r.json
             val err = r.error
