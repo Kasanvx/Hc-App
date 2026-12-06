@@ -16,7 +16,11 @@ jobs:
           distribution: temurin
           java-version: 17
 
-      - uses: android-actions/setup-android@v3
+      # Android SDK sudah terpasang di runner ubuntu-latest; cukup terima lisensi.
+      - name: Terima lisensi Android SDK
+        run: |
+          SDKM=$(ls -d "$ANDROID_HOME"/cmdline-tools/*/bin/sdkmanager 2>/dev/null | head -1)
+          if [ -n "$SDKM" ]; then yes | "$SDKM" --licenses > /dev/null || true; fi
 
       - uses: gradle/actions/setup-gradle@v4
         with:
@@ -27,7 +31,7 @@ jobs:
           if [ ! -f debug.keystore ]; then
             keytool -genkeypair -keystore debug.keystore -storepass android -alias androiddebugkey \
               -keypass android -keyalg RSA -keysize 2048 -validity 10000 \
-              -dname "CN=HOCI Debug,O=Hotel Cianjur,C=ID"
+              -dname "CN=HOCI App,O=Hotel Cianjur,C=ID"
           fi
 
       - name: Build APK
@@ -36,4 +40,4 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: hoci-housekeeping-apk
-          path: app/build/outputs/apk/debug/app-debug.apk
+          path: app/build/outputs/apk/debug/hoci-app.apk
