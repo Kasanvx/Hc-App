@@ -113,7 +113,7 @@ fun RiwayatScreen(vm: AppViewModel) {
             }
         }
         if (!isToday) {
-            item { TextButton(onClick = { vm.setDay(today) }) { Text("Kembali ke hari ini") } }
+            item { TextButton(onClick = { vm.selectDay(today) }) { Text("Kembali ke hari ini") } }
         }
 
         if (users.size > 1) {
@@ -212,7 +212,7 @@ fun RiwayatScreen(vm: AppViewModel) {
             onDismissRequest = { showPicker = false },
             confirmButton = {
                 TextButton(onClick = {
-                    state.selectedDateMillis?.let { vm.setDay(fromPickerMillis(it)) }
+                    state.selectedDateMillis?.let { vm.selectDay(fromPickerMillis(it)) }
                     showPicker = false
                 }) { Text("Pilih") }
             },
