@@ -169,14 +169,14 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    fun setDay(ms: Long) {
+    fun selectDay(ms: Long) {
         val d = startOfDay(ms)
         if (d > todayStart() || d == day) return
         day = d
         load()
     }
 
-    fun shiftDay(n: Int) = setDay(addDays(day, n))
+    fun shiftDay(n: Int) = selectDay(addDays(day, n))
 
     /* ---------- gudang: +1 / -1 cepat ---------- */
 
