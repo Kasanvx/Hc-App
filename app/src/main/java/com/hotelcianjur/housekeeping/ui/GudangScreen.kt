@@ -68,7 +68,6 @@ import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -91,7 +90,7 @@ import com.hotelcianjur.housekeeping.util.rupiah
 @Composable
 fun GudangScreen(vm: AppViewModel) {
     var query by rememberSaveable { mutableStateOf("") }
-    var filter by rememberSaveable { mutableIntStateOf(0) }
+    var filter by rememberSaveable { mutableStateOf(0) }
     var sheetItemId by rememberSaveable { mutableStateOf<String?>(null) }
     var showQueue by rememberSaveable { mutableStateOf(false) }
     val haptic = LocalHapticFeedback.current
@@ -145,7 +144,10 @@ fun GudangScreen(vm: AppViewModel) {
                     }
                 }
             }
-            if (shown.isEmpty()) {
+            if (!vm.loadedOnce) {
+                items(5) { SkeletonCard() }
+            }
+            if (vm.loadedOnce && shown.isEmpty()) {
                 item {
                     EmptyState(
                         Icons.Rounded.Inventory2,
