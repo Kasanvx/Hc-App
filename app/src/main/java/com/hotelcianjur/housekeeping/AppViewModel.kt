@@ -40,10 +40,13 @@ data class GudangEntry(
 
 data class RoomEntry(val itemId: String, val nama: String, val jumlah: Int)
 
+data class RoomDraft(val id: String, val nomor: String, val items: List<RoomEntry>)
+
 data class RoomGroup(
     val label: String,
     val waktu: String,
     val user: String,
+    val note: String,
     val items: List<Pair<String, Int>>,
 )
 
@@ -55,18 +58,57 @@ class UiEvent(
 )
 
 private val KAMAR_RE = Regex("^kamar\\s+", RegexOption.IGNORE_CASE)
+private val RANGE_RE = Regex("^(\\d+)-(\\d+)$")
+const val NOTE_SEP = " \u2022 "
+
+/** "Kamar 001 • catatan" -> ("Kamar 001", "catatan") */
+fun parseCatatan(c: String): Pair<String, String> {
+    val t = c.trim()
+    val i = t.indexOf(NOTE_SEP)
+    return if (i < 0) Pair(t, "") else Pair(t.substring(0, i).trim(), t.substring(i + NOTE_SEP.length).trim())
+}
+
+fun cleanRoom(s: String): String = s.trim().replace(KAMAR_RE, "").trim()
+
+/** "002, 003" atau "101-105" atau "001-003" -> daftar nomor kamar (maks 60 dari satu rentang). */
+fun parseRoomNumbers(raw: String): List<String> {
+    val out = LinkedHashSet<String>()
+    for (tok in raw.split(Regex("[,;\\s]+"))) {
+        val t = tok.trim()
+        if (t.isEmpty() || t.equals("kamar", ignoreCase = true)) continue
+        val m = RANGE_RE.matchEntire(t)
+        if (m != null) {
+            val a = m.groupValues[1]
+            val b = m.groupValues[2]
+            val from = a.toIntOrNull()
+            val to = b.toIntOrNull()
+            if (from != null && to != null && to >= from && to - from < 60) {
+                for (n in from..to) out.add(n.toString().padStart(a.length, '0'))
+            }
+        } else {
+            out.add(t)
+        }
+    }
+    return out.toList()
+}
 
 fun roomGroups(txs: List<Tx>): List<RoomGroup> {
     val map = LinkedHashMap<String, MutableList<Tx>>()
     for (t in txs) {
         if (t.jenis == "KELUAR" && KAMAR_RE.containsMatchIn(t.catatan)) {
-            map.getOrPut(t.catatan.trim()) { mutableListOf() }.add(t)
+            map.getOrPut(parseCatatan(t.catatan).first) { mutableListOf() }.add(t)
         }
     }
     return map.map { (label, list) ->
         val sums = LinkedHashMap<String, Int>()
         for (t in list) sums[t.nama] = (sums[t.nama] ?: 0) + t.jumlah
-        RoomGroup(label, list.first().waktu, list.first().user, sums.map { it.key to it.value })
+        RoomGroup(
+            label,
+            list.first().waktu,
+            list.first().user,
+            parseCatatan(list.first().catatan).second,
+            sums.map { it.key to it.value },
+        )
     }
 }
 
@@ -93,6 +135,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     var roomNumber by mutableStateOf("")
     val gudangQueue = mutableStateListOf<GudangEntry>()
     val roomQueue = mutableStateListOf<RoomEntry>()
+    val roomDrafts = mutableStateListOf<RoomDraft>()
+    var roomNote by mutableStateOf("")
 
     private val _events = MutableSharedFlow<UiEvent>(extraBufferCapacity = 8)
     val events: SharedFlow<UiEvent> = _events.asSharedFlow()
@@ -142,6 +186,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         txs = emptyList()
         gudangQueue.clear()
         roomQueue.clear()
+        roomDrafts.clear()
+        roomNote = ""
         roomNumber = ""
     }
 
@@ -253,11 +299,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     /* ---------- kamar ---------- */
 
-    fun addRoom(item: Item, jumlah: Int) {
-        val idx = roomQueue.indexOfFirst { it.itemId == item.id }
-        if (idx >= 0) roomQueue[idx] = roomQueue[idx].copy(jumlah = roomQueue[idx].jumlah + jumlah)
-        else roomQueue.add(RoomEntry(item.id, item.nama, jumlah))
-        emit("${item.nama} ($jumlah) masuk daftar kamar.")
+    fun setRoomItems(list: List<RoomEntry>) {
+        roomQueue.clear()
+        roomQueue.addAll(list)
     }
 
     fun roomInc(i: Int) {
@@ -274,47 +318,135 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         if (i in roomQueue.indices) roomQueue.removeAt(i)
     }
 
-    fun submitRoom() {
-        val nomor = roomNumber.trim()
+    private fun hasRoom(nomor: String): Boolean =
+        roomDrafts.any { it.nomor.equals(nomor, ignoreCase = true) }
+
+    /** Kamar yang sedang diisi -> masuk daftar kamar (belum mengubah stok). */
+    fun addRoomDraft() {
+        val nomor = cleanRoom(roomNumber)
         if (nomor.isEmpty()) {
             emit("Isi nomor kamar terlebih dahulu!", true)
             return
         }
-        if (roomQueue.isEmpty() || submitting) return
+        if (roomQueue.isEmpty()) {
+            emit("Pilih minimal satu barang.", true)
+            return
+        }
+        if (hasRoom(nomor)) {
+            emit("Kamar $nomor sudah ada di daftar.", true)
+            return
+        }
+        val n = roomQueue.size
+        roomDrafts.add(RoomDraft(UUID.randomUUID().toString(), nomor, roomQueue.toList()))
+        roomQueue.clear()
+        roomNumber = ""
+        emit("Kamar $nomor ditambahkan ($n jenis barang). Tap Salin untuk kamar lain.")
+    }
+
+    private fun addCopies(source: List<RoomEntry>, raw: String): Pair<Int, Int> {
+        var added = 0
+        var skipped = 0
+        for (nomor in parseRoomNumbers(raw)) {
+            if (hasRoom(nomor)) {
+                skipped++
+                continue
+            }
+            roomDrafts.add(RoomDraft(UUID.randomUUID().toString(), nomor, source))
+            added++
+        }
+        return Pair(added, skipped)
+    }
+
+    private fun reportCopies(added: Int, skipped: Int) {
+        if (added == 0 && skipped > 0) emit("Semua nomor kamar itu sudah ada di daftar.", true)
+        else if (added == 0) emit("Isi nomor kamar tujuan dulu.", true)
+        else if (skipped > 0) emit("$added kamar disalin, $skipped dilewati (sudah ada).")
+        else emit("$added kamar disalin.")
+    }
+
+    fun copyDraft(id: String, raw: String) {
+        val d = roomDrafts.firstOrNull { it.id == id } ?: return
+        val res = addCopies(d.items, raw)
+        reportCopies(res.first, res.second)
+    }
+
+    fun copyHistory(g: RoomGroup, raw: String) {
+        val list = ArrayList<RoomEntry>()
+        for (pair in g.items) {
+            val found = items.firstOrNull { it.nama == pair.first } ?: continue
+            list.add(RoomEntry(found.id, found.nama, pair.second))
+        }
+        if (list.isEmpty()) {
+            emit("Barang pada catatan itu sudah tidak ada di daftar.", true)
+            return
+        }
+        val res = addCopies(list, raw)
+        reportCopies(res.first, res.second)
+    }
+
+    fun editDraft(id: String) {
+        val d = roomDrafts.firstOrNull { it.id == id } ?: return
+        roomDrafts.removeAll { it.id == id }
+        roomNumber = d.nomor
+        setRoomItems(d.items)
+        emit("Kamar ${d.nomor} dibuka untuk diedit.")
+    }
+
+    fun removeDraft(id: String) {
+        roomDrafts.removeAll { it.id == id }
+    }
+
+    fun clearDrafts() {
+        roomDrafts.clear()
+    }
+
+    /** Catat semua kamar di daftar: stok baru berubah di sini. */
+    fun submitRooms() {
+        if (roomDrafts.isEmpty() || submitting) return
         submitting = true
-        val label = if (KAMAR_RE.containsMatchIn(nomor)) nomor else "Kamar $nomor"
-        val snapshot = roomQueue.toList()
+        val note = roomNote.trim()
+        val snapshot = roomDrafts.toList()
         viewModelScope.launch {
-            val okIds = mutableSetOf<String>()
+            val failMap = HashMap<String, MutableList<RoomEntry>>()
+            var okCount = 0
             var firstErr: String? = null
-            for (e in snapshot) {
-                val r = call(
-                    "move",
-                    mapOf("itemId" to e.itemId, "jenis" to "KELUAR", "jumlah" to e.jumlah, "harga" to 0, "catatan" to label),
-                )
-                if (r.ok) okIds.add(e.itemId) else if (firstErr == null) firstErr = r.error
+            for (d in snapshot) {
+                val label = "Kamar ${d.nomor}"
+                val catatan = if (note.isEmpty()) label else label + NOTE_SEP + note
+                for (e in d.items) {
+                    val r = call(
+                        "move",
+                        mapOf("itemId" to e.itemId, "jenis" to "KELUAR", "jumlah" to e.jumlah, "harga" to 0, "catatan" to catatan),
+                    )
+                    if (r.ok) {
+                        okCount++
+                    } else {
+                        failMap.getOrPut(d.id) { mutableListOf() }.add(e)
+                        if (firstErr == null) firstErr = r.error
+                    }
+                }
             }
             submitting = false
-            roomQueue.removeAll { it.itemId in okIds }
-            val gagal = snapshot.size - okIds.size
-            if (gagal == 0) {
-                roomNumber = ""
-                emit("${okIds.size} barang untuk $label berhasil dicatat!")
+            for (d in snapshot) {
+                val failed = failMap[d.id]
+                val idx = roomDrafts.indexOfFirst { it.id == d.id }
+                if (idx < 0) continue
+                if (failed == null || failed.isEmpty()) {
+                    roomDrafts.removeAt(idx)
+                } else {
+                    roomDrafts[idx] = d.copy(items = failed)
+                }
+            }
+            var failedTotal = 0
+            for (l in failMap.values) failedTotal += l.size
+            if (failedTotal == 0) {
+                roomNote = ""
+                emit("${snapshot.size} kamar berhasil dicatat ($okCount barang keluar).")
             } else {
-                emit("${okIds.size} berhasil, $gagal gagal (${firstErr ?: "error"}).", true)
+                emit("$okCount berhasil, $failedTotal gagal (${firstErr ?: "error"}).", true)
             }
             load(true)
         }
-    }
-
-    fun copyRoom(g: RoomGroup) {
-        roomQueue.clear()
-        for ((nama, jumlah) in g.items) {
-            val found = items.firstOrNull { it.nama == nama } ?: continue
-            roomQueue.add(RoomEntry(found.id, found.nama, jumlah))
-        }
-        roomNumber = ""
-        emit("Isi ${g.label} disalin! Isi nomor kamar baru dan edit jika perlu.")
     }
 
     /* ---------- master barang (admin) ---------- */
