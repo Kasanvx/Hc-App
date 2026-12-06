@@ -69,7 +69,7 @@ fun AkunScreen(vm: AppViewModel) {
                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text("Cara pakai", style = MaterialTheme.typography.titleMedium)
                     Step("Gudang", "Tap + atau − untuk catat 1 pcs cepat (ada tombol Batal). Tap kartu barang untuk catat banyak sekaligus, lalu simpan dari bar di bawah.")
-                    Step("Kamar", "Isi nomor kamar, pilih barang dan jumlah, tambahkan ke daftar, lalu catat. Tombol Copy menyalin isi kamar ke kamar lain.")
+                    Step("Kamar", "Isi nomor kamar, pilih barang dan jumlah, lalu Tambahkan kamar. Tap Salin untuk membuat kamar lain dengan isi sama (bisa banyak sekaligus, mis. 101-105). Stok baru berkurang setelah Catat.")
                     Step("Riwayat", "Pantau rekap harian. Filter per petugas supaya ketahuan siapa yang menginput.")
                     Step("Tarik layar", "Tarik ke bawah di layar mana pun untuk muat ulang data.")
                 }
