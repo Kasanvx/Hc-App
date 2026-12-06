@@ -3,6 +3,10 @@
 package com.hotelcianjur.housekeeping.ui
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.animation.Crossfade
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.padding
@@ -29,7 +33,6 @@ import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -64,12 +67,24 @@ private val TABS = listOf(
 
 @Composable
 fun MainScreen(vm: AppViewModel) {
-    var tab by rememberSaveable { mutableIntStateOf(0) }
+    var tab by rememberSaveable { mutableStateOf(0) }
     val snackbar = remember { SnackbarHostState() }
     var visible by remember { mutableStateOf(true) }
     val c = Hoci.colors
 
     BackHandler(enabled = tab != 0) { tab = 0 }
+
+    var minDone by remember { mutableStateOf(false) }
+    var giveUp by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) {
+        delay(1100)
+        minDone = true
+    }
+    LaunchedEffect(Unit) {
+        delay(10_000)
+        giveUp = true
+    }
+    val showIntro = !((vm.loadedOnce && minDone) || giveUp)
 
     LaunchedEffect(Unit) {
         vm.events.collect { e ->
@@ -93,6 +108,7 @@ fun MainScreen(vm: AppViewModel) {
         }
     }
 
+    Box(Modifier.fillMaxSize()) {
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
         topBar = {
@@ -146,5 +162,9 @@ fun MainScreen(vm: AppViewModel) {
                 }
             }
         }
+    }
+    AnimatedVisibility(visible = showIntro, exit = fadeOut(tween(450))) {
+        IntroLoading()
+    }
     }
 }
